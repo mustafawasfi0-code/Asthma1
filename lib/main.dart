@@ -32,7 +32,7 @@ class AsthmaCareApp extends StatelessWidget {
     builder: (_, child) => MaterialApp.router(
       key: ValueKey(AppState.instance.arabic),
       debugShowCheckedModeBanner: false,
-      title: 'Asthma Care!',
+      title: 'AsthmaCare',
       theme: buildTheme(),
       locale: Locale(AppState.instance.arabic ? 'ar' : 'en'),
       supportedLocales: const [Locale('en'), Locale('ar')],

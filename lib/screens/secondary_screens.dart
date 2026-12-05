@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show SignOutScope;
 import '../core/app_state.dart';
 import '../core/app_theme.dart';
 import '../core/localized_values.dart';
@@ -7,7 +8,9 @@ import '../models/profile.dart';
 import '../repositories/health_repository.dart';
 import '../repositories/community_repository.dart';
 import '../repositories/profile_repository.dart';
+import '../services/notification_service.dart';
 import '../services/supabase_service.dart';
+import '../widgets/medical_disclaimer.dart';
 import '../widgets/common.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -21,7 +24,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final doctorName = TextEditingController();
   final doctorPhone = TextEditingController();
   Profile? profile;
-  bool loading = true, saving = false;
+  bool loading = true, saving = false, deleting = false;
   String? error;
   String originalDoctorName = '';
   String lastPresentedDoctorName = '';
@@ -259,6 +262,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 label: Text(appText('Doctor Report', 'تقرير الطبيب')),
               ),
               const SizedBox(height: 20),
+              const MedicalDisclaimer(),
+              const SizedBox(height: 20),
               OutlinedButton.icon(
                 key: const ValueKey('profile_logout_button'),
                 onPressed: () => _confirmLogout(c),
@@ -271,9 +276,92 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   side: const BorderSide(color: Colors.red),
                 ),
               ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                key: const ValueKey('profile_delete_account_button'),
+                onPressed: deleting ? null : () => _confirmDeleteAccount(c),
+                icon: deleting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_forever_outlined,
+                        color: Colors.red),
+                label: Text(
+                  deleting
+                      ? appText('Deleting...', 'جارٍ الحذف...')
+                      : appText('Delete Account', 'حذف الحساب'),
+                  style: const TextStyle(
+                    color: Colors.red,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ],
           ),
   );
+
+  Future<void> _confirmDeleteAccount(BuildContext context) async {
+    final a = AppState.instance.arabic;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(a ? 'حذف الحساب' : 'Delete account'),
+        content: Text(
+          a
+              ? 'سيتم حذف حسابك وجميع بياناتك نهائياً، وتشمل الملف الشخصي وقراءات ذروة التدفق والأعراض والمحفزات والأدوية والتذكيرات وجهة اتصال الطوارئ ومنشورات المجتمع. لا يمكن التراجع عن هذا الإجراء.'
+              : 'Your account and all of your data will be permanently deleted, including your profile, peak flow readings, symptoms, triggers, medications, reminders, emergency contact and community posts. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(a ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: Text(a ? 'حذف نهائياً' : 'Delete permanently'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => deleting = true);
+    try {
+      await repository.deleteAccount();
+      // Stop medication reminders and clear the local session.
+      try {
+        await NotificationService.syncReminders(const []);
+      } catch (_) {}
+      try {
+        await AppState.instance.signOut();
+      } catch (_) {
+        // The account no longer exists on the server; drop the local session.
+        try {
+          await SupabaseService.client?.auth.signOut(
+            scope: SignOutScope.local,
+          );
+        } catch (_) {}
+      }
+      router.go('/auth');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => deleting = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            appText(
+              'Could not delete your account. Check your connection and try again.',
+              'تعذر حذف حسابك. تحقق من الاتصال وحاول مجدداً.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _confirmLogout(BuildContext context) async {
     final a = AppState.instance.arabic;

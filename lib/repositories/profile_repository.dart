@@ -1,6 +1,5 @@
 import '../models/profile.dart';
 import '../services/supabase_service.dart';
-import '../repositories/profile_repository.dart';
 
 class ProfileRepository {
   Future<Profile?> getCurrent() async {
@@ -59,5 +58,17 @@ class ProfileRepository {
           .update({'personal_best_pef': reading})
           .eq('id', u.id);
     }
+  }
+
+  /// Permanently deletes the signed-in user's data AND their auth account.
+  /// Runs the `delete_my_account()` SQL function (see
+  /// supabase_release_security.sql), because the app's public key cannot
+  /// delete an auth user directly.
+  Future<void> deleteAccount() async {
+    final c = SupabaseService.client, u = c?.auth.currentUser;
+    if (c == null || u == null) {
+      throw StateError('No active Supabase session');
+    }
+    await c.rpc('delete_my_account');
   }
 }

@@ -9,6 +9,7 @@ import '../repositories/onboarding_repository.dart';
 import '../repositories/profile_repository.dart';
 import '../services/supabase_service.dart';
 import '../widgets/common.dart';
+import '../widgets/medical_disclaimer.dart';
 import '../repositories/health_repository.dart'; // أو حسب المسار الخاص بالملف لديك
 
 /// Single progress scale shared by every onboarding screen so the bar reads
@@ -259,6 +260,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               padding: const EdgeInsets.only(top: 10),
               child: Text(error!, style: const TextStyle(color: Colors.red)),
             ),
+          const SizedBox(height: 18),
+          const MedicalDisclaimer(),
         ],
       ),
     );

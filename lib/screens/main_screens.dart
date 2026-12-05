@@ -14,6 +14,7 @@ import '../services/emergency_call_service.dart';
 import '../services/notification_service.dart';
 import '../services/weather_service.dart';
 import '../widgets/common.dart';
+import '../widgets/medical_disclaimer.dart';
 
 /// Weather situations the home weather card gives advice for.
 enum _WeatherCondition { clear, hot, wind, cold, wet }
@@ -1070,50 +1071,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       );
 
-  Widget _medicalDisclaimer() => Container(
-        key: const ValueKey('home_disclaimer'),
-        padding: const EdgeInsets.all(19),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF0F5F2),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.grey),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.error_outline, color: AppColors.muted, size: 25),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    appText('Take medical responsibility', 'إخلاء مسؤولية طبي'),
-                    style: const TextStyle(
-                      color: AppColors.darkGreen,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    appText(
-                      'This app supports self-management and does not replace medical advice. In an emergency, contact your doctor immediately.',
-                      'هذا التطبيق لدعم الإدارة الذاتية ولا يحل محل المشورة الطبية. في الطوارئ، اتصل بطبيبك فوراً.',
-                    ),
-                    style: const TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 13,
-                      height: 1.55,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
+  Widget _medicalDisclaimer() =>
+      const MedicalDisclaimer(key: ValueKey('home_disclaimer'));
 
   Widget _surface({
     required Widget child,
