@@ -15,17 +15,16 @@
 // Diagrams 2, 6, 8 are flow/repository work and land in later files
 // (monitoring_screen.dart, main_screens.dart, health_repository.dart).
 
-import '../models/monitoring.dart' show PeakFlowZone;
+import '../models/monitoring.dart' show PeakFlowZone, applySymptomOverride;
 import '../models/profile.dart' show Profile;
 
 // =============================================================================
 // Diagram 1 — GINA Zone Calculation (`computeZone()`)
 // =============================================================================
 
-/// Symptoms that force a Red zone on their own, regardless of PEF%.
-///
-/// Approved defaults: everything else in the app's symptom list
-/// (Cough, Wheezing, Night waking, Fatigue, Other) is "general".
+/// Symptoms the app treats as more serious. They are NOT used to pick the zone
+/// any more (doctor's GINA 2024 update: any symptom -> at least Yellow; Red is
+/// decided by PEF alone). Kept for wording / future use.
 const Set<String> dangerTierSymptoms = {
   'Shortness of breath',
   'Chest pain',
@@ -35,9 +34,9 @@ bool isDangerSymptom(String symptom) => dangerTierSymptoms.contains(symptom);
 
 bool isGeneralSymptom(String symptom) => !isDangerSymptom(symptom);
 
-/// Diagram 1: a single danger-tier symptom forces Red even if the PEF%
-/// looks fine. This overriding behavior is intentional (matches GINA) —
-/// it's the first thing to check if a zone result ever looks wrong.
+/// Diagram 1 (GINA 2024): PEF% against the Predicted PEF gives the base zone
+/// (Green >= 80, Yellow 50-79, Red < 50). If ANY symptom was logged today, a
+/// Green result is raised to Yellow; Yellow and Red are never lowered.
 ///
 /// [pefPercent] must already be resolved against [effectivePersonalBest]
 /// (the Predicted PEF).
@@ -45,13 +44,12 @@ PeakFlowZone computeZone({
   required Iterable<String> symptoms,
   required double pefPercent,
 }) {
-  final hasDanger = symptoms.any(isDangerSymptom);
-  if (hasDanger || pefPercent < 50) return PeakFlowZone.red;
-
-  final hasGeneral = symptoms.any(isGeneralSymptom);
-  if (hasGeneral || pefPercent < 80) return PeakFlowZone.yellow;
-
-  return PeakFlowZone.green;
+  final pefZone = pefPercent < 50
+      ? PeakFlowZone.red
+      : pefPercent < 80
+      ? PeakFlowZone.yellow
+      : PeakFlowZone.green;
+  return applySymptomOverride(pefZone, hasSymptomsToday: symptoms.isNotEmpty);
 }
 
 // =============================================================================

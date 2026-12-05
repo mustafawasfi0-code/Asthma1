@@ -50,7 +50,7 @@ class _DoctorReportScreenState extends State<DoctorReportScreen> {
 
   String _measurement(dynamic value, String englishUnit, String arabicUnit) {
     if (value == null || value.toString().trim().isEmpty) return _text(value);
-    return ' ';
+    return '$value ${appText(englishUnit, arabicUnit)}';
   }
 
   @override
@@ -102,9 +102,15 @@ class _DoctorReportScreenState extends State<DoctorReportScreen> {
                         row['reading_2'],
                         row['reading_3'],
                       ].where((v) => v != null).join('، ');
+                      final zoneLabel = switch (row['zone']?.toString()) {
+                        'green' => appText('Green zone', 'المنطقة الخضراء'),
+                        'yellow' => appText('Yellow zone', 'المنطقة الصفراء'),
+                        'red' => appText('Red zone', 'المنطقة الحمراء'),
+                        _ => '',
+                      };
                       return _row(
                         _measurement(highest, 'L/min', 'لتر/دقيقة'),
-                        '${readings.isEmpty ? '' : '$readings\n'}${_date(row['measured_at'])}',
+                        '${zoneLabel.isEmpty ? '' : '$zoneLabel\n'}${readings.isEmpty ? '' : '$readings\n'}${_date(row['measured_at'])}',
                       );
                     }).toList(),
                   ),

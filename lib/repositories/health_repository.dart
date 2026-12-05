@@ -48,9 +48,74 @@ class HealthRepository {
     return value.clamp(1, 1000).round();
   }
 
-  Future<PeakFlowAssessment> addPeakFlowSession(List<int> values) async {
+  /// Symptoms and triggers the patient logged today (local day), de-duplicated.
+  Future<({List<String> symptoms, List<String> triggers})>
+  todaySummary() async {
+    final session = _session();
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
+    final results = await Future.wait<dynamic>([
+      session.client
+          .from('symptom_logs')
+          .select('symptoms')
+          .eq('user_id', session.user.id)
+          .gte('occurred_at', start),
+      session.client
+          .from('trigger_logs')
+          .select('triggers')
+          .eq('user_id', session.user.id)
+          .gte('created_at', start),
+    ]);
+    List<String> flatten(dynamic rows, String key) {
+      final out = <String>[];
+      for (final row in List<Map<String, dynamic>>.from(rows)) {
+        final value = row[key];
+        if (value is List) {
+          for (final item in value) {
+            final text = item.toString();
+            if (text.isNotEmpty && !out.contains(text)) out.add(text);
+          }
+        }
+      }
+      return out;
+    }
+
+    return (
+      symptoms: flatten(results[0], 'symptoms'),
+      triggers: flatten(results[1], 'triggers'),
+    );
+  }
+
+  Future<bool> _hasSymptomsOn(DateTime day) async {
+    final session = _session();
+    final start = DateTime(day.year, day.month, day.day);
+    final end = start.add(const Duration(days: 1));
+    final rows = await session.client
+        .from('symptom_logs')
+        .select('id')
+        .eq('user_id', session.user.id)
+        .gte('occurred_at', start.toUtc().toIso8601String())
+        .lt('occurred_at', end.toUtc().toIso8601String())
+        .limit(1);
+    return (rows as List).isNotEmpty;
+  }
+
+  /// Saves a 3-reading session. The saved zone follows the GINA 2024 rule: if
+  /// any symptom was logged today, a Green PEF is saved as Yellow.
+  /// [hasSymptomsToday] can be passed when the caller already knows it;
+  /// otherwise it is looked up.
+  Future<PeakFlowAssessment> addPeakFlowSession(
+    List<int> values, {
+    bool? hasSymptomsToday,
+  }) async {
     final best = await personalBest();
-    final assessment = PeakFlowAssessment.calculate(values, best);
+    final symptomsToday =
+        hasSymptomsToday ?? await _hasSymptomsOn(DateTime.now());
+    final assessment = PeakFlowAssessment.calculate(
+      values,
+      best,
+      hasSymptomsToday: symptomsToday,
+    );
     final session = _session();
     await session.client.from('peak_flow_logs').insert({
       'user_id': session.user.id,
@@ -147,8 +212,23 @@ class HealthRepository {
 
   Future<void> updatePeakFlowSession(String id, List<int> values) async {
     final best = await personalBest();
-    final assessment = PeakFlowAssessment.calculate(values, best);
     final session = _session();
+    // Keep the symptom override consistent with the day this reading was taken.
+    final existing = await session.client
+        .from('peak_flow_logs')
+        .select('measured_at')
+        .eq('id', id)
+        .eq('user_id', session.user.id)
+        .maybeSingle();
+    final day =
+        DateTime.tryParse(existing?['measured_at']?.toString() ?? '')
+            ?.toLocal() ??
+        DateTime.now();
+    final assessment = PeakFlowAssessment.calculate(
+      values,
+      best,
+      hasSymptomsToday: await _hasSymptomsOn(day),
+    );
     await session.client
         .from('peak_flow_logs')
         .update({

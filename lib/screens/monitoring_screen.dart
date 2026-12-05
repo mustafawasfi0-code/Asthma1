@@ -1137,8 +1137,14 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
           ),
         );
       }
+      // What the patient logged today (includes the Symptoms / Triggers pages
+      // of this Daily Check). Used for the GINA 2024 symptom override.
+      final today = await repository.todaySummary();
+      final symptomsToday = <String>{...today.symptoms, ...selectedSymptoms}.toList();
+      final triggersToday = today.triggers;
       final assessment = await repository.addPeakFlowSession(
         values.cast<int>(),
+        hasSymptomsToday: symptomsToday.isNotEmpty,
       );
       for (final c in readings) {
         c.clear();
@@ -1155,9 +1161,11 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
               filter: ImageFilter.blur(sigmaX: 4.5, sigmaY: 4.5),
               child: PeakFlowResultDialog(
                 assessment: assessment,
-                hasSymptoms: currentHasSymptoms,
+                hasSymptoms: currentHasSymptoms || symptomsToday.isNotEmpty,
                 adherenceLevel: currentAdherence,
-                hasTriggers: currentHasTriggers,
+                hasTriggers: currentHasTriggers || triggersToday.isNotEmpty,
+                symptomsToday: symptomsToday,
+                triggersToday: triggersToday,
               ),
             ),
         transitionBuilder:
@@ -1226,6 +1234,18 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
         _zoneLine(
           const Color(0xFFF00013),
           appText('Red (<50%): Medical alert', 'أحمر (<50%): تنبيه طبي'),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          appText(
+            'If you log any symptoms today, a Green result is shown as Yellow.',
+            'إذا سجّلت أي أعراض اليوم، تظهر النتيجة الخضراء كمنطقة صفراء.',
+          ),
+          style: const TextStyle(
+            color: Color(0xFF5B6D69),
+            fontSize: 12.5,
+            height: 1.4,
+          ),
         ),
       ],
     ),
@@ -1428,11 +1448,19 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
             'نازلة ${difference.abs()}${changePercent == null ? '' : ' ($changePercent%)'}',
           );
 
-    final calculatedZone = PeakFlowAssessment.calculate([
-      highest,
-      highest,
-      highest,
-    ], currentPersonalBest).zone;
+    // Use the zone that was SAVED with the reading (it includes the GINA 2024
+    // symptom override). Only re-calculate for old rows that have none.
+    final savedZone = PeakFlowZone.values
+        .where((zone) => zone.name == row['zone'])
+        .firstOrNull;
+    final calculatedZone =
+        (savedZone != null && savedZone != PeakFlowZone.unavailable)
+        ? savedZone
+        : PeakFlowAssessment.calculate([
+            highest,
+            highest,
+            highest,
+          ], currentPersonalBest).zone;
     final zoneColor = switch (calculatedZone) {
       PeakFlowZone.green => const Color(0xFF08A85A),
       PeakFlowZone.yellow => const Color(0xFFD89A00),
@@ -1754,12 +1782,18 @@ class PeakFlowResultDialog extends StatefulWidget {
     required this.hasSymptoms,
     required this.adherenceLevel,
     required this.hasTriggers,
+    this.symptomsToday = const [],
+    this.triggersToday = const [],
   });
 
   final PeakFlowAssessment assessment;
   final bool hasSymptoms;
   final String? adherenceLevel;
   final bool hasTriggers;
+
+  /// Symptoms / triggers logged today (English keys, as stored).
+  final List<String> symptomsToday;
+  final List<String> triggersToday;
 
   @override
   State<PeakFlowResultDialog> createState() => _PeakFlowResultDialogState();
@@ -1774,13 +1808,264 @@ class _PeakFlowResultDialogState extends State<PeakFlowResultDialog> {
     assessment = widget.assessment;
   }
 
+  // --- Yellow Zone result cards (GINA 2024) --------------------------------
+
+  static const _amber = Color(0xFFF2B400);
+  static const _amberDark = Color(0xFF8A5F00);
+
+  Widget _yellowBanner() => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    decoration: BoxDecoration(
+      color: _amber,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Text(
+      appText(
+        'Your Result Today: Yellow Zone ⚠️',
+        'نتيجتك اليوم: المنطقة الصفراء ⚠️',
+      ),
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: Color(0xFF3B2A00),
+        fontSize: 19,
+        height: 1.3,
+        fontWeight: FontWeight.w900,
+      ),
+    ),
+  );
+
+  Widget _reassuranceCard() => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFFBEA),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: _amber.withValues(alpha: .45)),
+    ),
+    child: Text(
+      appText(
+        "Stay alert, but no need to panic — follow the steps below carefully and you'll be okay 💛",
+        'تنبّه، لكن لا داعٍ للقلق الشديد — اتبع الخطوات التالية بعناية وسنكون بخير 💛',
+      ),
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: _amberDark,
+        fontSize: 14,
+        height: 1.5,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+
+  Widget _yellowActionCard() {
+    final symptomNames = widget.symptomsToday
+        .map(localizedHealthValue)
+        .join(appText(', ', '، '));
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF4CC),
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: _amber),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFD89A00),
+                size: 28,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  appText(
+                    'Your Result Today: Yellow Zone ⚠️',
+                    'نتيجتك اليوم: المنطقة الصفراء ⚠️',
+                  ),
+                  style: const TextStyle(
+                    color: _amberDark,
+                    fontSize: 16,
+                    height: 1.3,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD89A00),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'GINA 2024',
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (symptomNames.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              '${appText('Symptoms logged today', 'الأعراض المسجّلة اليوم')}: $symptomNames',
+              style: const TextStyle(
+                color: Color(0xFF5A4400),
+                fontSize: 13,
+                height: 1.4,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            appText(
+              'Use your rescue inhaler as directed by your doctor, and continue your daily controller medication. If you do not improve within 24–48 hours, contact your doctor.',
+              'استخدم بخاخ الطوارئ حسب تعليمات طبيبك، واستمر بدواء الوقاية اليومي. إذا لم تتحسن خلال ٢٤–٤٨ ساعة، اتصل بطبيبك.',
+            ),
+            style: const TextStyle(
+              color: Color(0xFF1C3A36),
+              fontSize: 14.5,
+              height: 1.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (assessment.symptomOverride) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: .7),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                appText(
+                  'ℹ️ Classified as Yellow Zone due to the symptoms logged above, even with a PEF percentage that looks good.',
+                  'ℹ️ صُنّفت هذه المنطقة صفراء بسبب الأعراض المسجّلة أعلاه، حتى مع نسبة PEF التي تبدو جيدة.',
+                ),
+                style: const TextStyle(
+                  color: Color(0xFF5A4400),
+                  fontSize: 12.5,
+                  height: 1.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _reasonPoint(String label, String body) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Text.rich(
+      TextSpan(
+        style: const TextStyle(
+          color: Color(0xFF5A4400),
+          fontSize: 13.5,
+          height: 1.55,
+        ),
+        children: [
+          TextSpan(
+            text: '$label ',
+            style: const TextStyle(fontWeight: FontWeight.w900),
+          ),
+          TextSpan(text: body),
+        ],
+      ),
+    ),
+  );
+
+  Widget _possibleReasonsCard() {
+    final triggerNames = widget.triggersToday
+        .map(localizedHealthValue)
+        .join(appText(', ', '، '));
+    final triggersBody = triggerNames.isEmpty
+        ? appText(
+            "No clear triggers were logged today — it's worth considering if there was an unnoticed trigger, such as a strong odor, physical exertion, or a sudden weather change.",
+            'لم تُسجّل محفزات واضحة اليوم — يستحق الأمر التفكير فيما إذا كان هناك محفز لم تلاحظه، مثل رائحة قوية أو مجهود أو تغيّر مفاجئ بالطقس.',
+          )
+        : appText(
+            'These triggers were logged today: $triggerNames. They may be driving your symptoms even though your PEF looks normal.',
+            'سُجّلت اليوم هذه المحفزات: $triggerNames. قد تكون هي سبب الأعراض رغم أن قياس PEF يبدو طبيعياً.',
+          );
+    final adherenceBody = widget.adherenceLevel == 'good'
+        ? appText(
+            'Your medication adherence today was good, so you may want to review your inhaler technique or treatment plan with your doctor if symptoms persist.',
+            'التزامك بدوائك اليوم كان جيدًا، لذا قد تحتاج إلى مراجعة طريقة استخدام البخاخ أو خطتك العلاجية مع طبيبك إذا استمرت الأعراض.',
+          )
+        : appText(
+            "Skipping today's daily controller medication may have contributed to your symptoms. Try to take your doses as prescribed by your doctor.",
+            'قد يكون تخطي دواء الوقاية اليومي اليوم قد ساهم في ظهور الأعراض. حاول الالتزام بجرعاتك كما وصفها طبيبك.',
+          );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEA),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _amber.withValues(alpha: .6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            appText(
+              'Possible reasons worth thinking about 🤔',
+              'أسباب محتملة تستحق التفكير 🤔',
+            ),
+            style: const TextStyle(
+              color: _amberDark,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            appText(
+              "We noticed you logged clear symptoms today even though your PEF reading was normal or close to normal. This doesn't necessarily mean an error, but it's worth considering these possibilities:",
+              'لاحظنا أنك سجّلت أعراضًا واضحة اليوم رغم أن قياس PEF كان طبيعيًا أو قريبًا من الطبيعي. هذا لا يعني بالضرورة وجود خطأ، لكن من المفيد التفكير في هذه الاحتمالات:',
+            ),
+            style: const TextStyle(
+              color: Color(0xFF5A4400),
+              fontSize: 13.5,
+              height: 1.55,
+            ),
+          ),
+          _reasonPoint(appText('Triggers:', 'المحفزات:'), triggersBody),
+          _reasonPoint(
+            appText('Medication adherence:', 'الالتزام بالدواء:'),
+            adherenceBody,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final zone = assessment.zone;
     final percentage = assessment.percentage?.round();
     
     // Evaluate Diagram 4 & 5 conditions
-    final bool showPossibleCauses = widget.hasSymptoms && (percentage != null && percentage >= 80);
+    final bool isYellow = zone == PeakFlowZone.yellow;
+    // Symptoms logged today despite a good PEF (>= 80%) == the GINA override case.
+    final bool showPossibleCauses = assessment.symptomOverride;
     final bool showComboGuidance = widget.hasSymptoms && 
         (widget.adherenceLevel == 'poor' || widget.adherenceLevel == 'none') && 
         widget.hasTriggers;
@@ -1870,7 +2155,7 @@ class _PeakFlowResultDialogState extends State<PeakFlowResultDialog> {
               mainAxisSize: computationLimits,
               children: [
                 SizedBox(
-                  height: 78,
+                  height: isYellow ? 44 : 78,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -1886,6 +2171,7 @@ class _PeakFlowResultDialogState extends State<PeakFlowResultDialog> {
                           ),
                         ),
                       ),
+                      if (!isYellow)
                       Container(
                         width: 72,
                         height: 72,
@@ -1905,6 +2191,11 @@ class _PeakFlowResultDialogState extends State<PeakFlowResultDialog> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (isYellow) ...[
+                  _yellowBanner(),
+                  const SizedBox(height: 10),
+                  _reassuranceCard(),
+                ] else
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -2038,6 +2329,7 @@ class _PeakFlowResultDialogState extends State<PeakFlowResultDialog> {
                   ),
                 ),
                 const SizedBox(height: 13),
+                if (!isYellow)
                 Text(
                   message,
                   textAlign: TextAlign.center,
@@ -2051,44 +2343,16 @@ class _PeakFlowResultDialogState extends State<PeakFlowResultDialog> {
                   ),
                 ),
                 const SizedBox(height: 11),
-                
+
+                // --- Yellow Zone action card (GINA 2024) ---
+                if (isYellow) ...[
+                  _yellowActionCard(),
+                  const SizedBox(height: 12),
+                ],
+
                 // --- Diagram 4: Possible Causes Card ---
                 if (showPossibleCauses) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF7DA),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFFFD400)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.search, color: Color(0xFFD89A00), size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              appText('Possible Causes', 'الأسباب المحتملة'),
-                              style: const TextStyle(
-                                color: Color(0xFF996B00),
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          appText(
-                            'Your breathing score is good, but you reported symptoms. This could be due to recent triggers or inhaler technique. Please review your steps.',
-                            'قراءة تنفسك جيدة، لكنك تعاني من أعراض. قد يكون السبب التعرض لمهيجات أو طريقة استخدام البخاخ. يرجى مراجعة خطواتك.',
-                          ),
-                          style: const TextStyle(color: Color(0xFF5A4400), fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _possibleReasonsCard(),
                   const SizedBox(height: 12),
                 ],
 
@@ -2132,6 +2396,7 @@ class _PeakFlowResultDialogState extends State<PeakFlowResultDialog> {
                   const SizedBox(height: 12),
                 ],
 
+                if (!isYellow)
                 Container(
                   width: double.infinity,
                   constraints: const BoxConstraints(minHeight: 96),
