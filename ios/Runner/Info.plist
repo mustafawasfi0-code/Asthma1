@@ -44,8 +44,10 @@
 		<false/>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>AsthmaCare uses your location only while the app is open, to show the current temperature and weather where you are. It does not track your location in the background.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>AsthmaCare uses your approximate location only while the app is open, to show the current temperature and weather where you are. Heat, cold, wind and rain can affect asthma symptoms.</string>
+		<string>AsthmaCare uses your location while the app is open to show the current temperature and weather where you are, because heat, cold, wind and rain can affect asthma symptoms.</string>
 		<key>UILaunchStoryboardName</key>
 		<string>LaunchScreen</string>
 		<key>UIMainStoryboardFile</key>
