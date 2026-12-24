@@ -239,11 +239,6 @@ final appRouter = GoRouter(
       ),
     ),
     GoRoute(
-      path: '/community',
-      builder: (context, state) =>
-          _LanguageRefresh(builder: (_) => CommunityScreen()),
-    ),
-    GoRoute(
       path: '/report',
       builder: (context, state) =>
           _LanguageRefresh(builder: (_) => const DoctorReportScreen()),

@@ -1,7 +1,7 @@
 name: asthma_care
 description: AsthmaCare - asthma self-management and tracking app.
 publish_to: none
-version: 1.0.0+3
+version: 1.0.0+4
 
 environment:
   sdk: ^3.11.0

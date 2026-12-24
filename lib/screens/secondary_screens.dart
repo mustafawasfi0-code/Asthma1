@@ -6,7 +6,6 @@ import '../core/app_theme.dart';
 import '../core/localized_values.dart';
 import '../models/profile.dart';
 import '../repositories/health_repository.dart';
-import '../repositories/community_repository.dart';
 import '../repositories/profile_repository.dart';
 import '../services/notification_service.dart';
 import '../services/supabase_service.dart';
@@ -310,8 +309,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: Text(a ? 'حذف الحساب' : 'Delete account'),
         content: Text(
           a
-              ? 'سيتم حذف حسابك وجميع بياناتك نهائياً، وتشمل الملف الشخصي وقراءات ذروة التدفق والأعراض والمحفزات والأدوية والتذكيرات وجهة اتصال الطوارئ ومنشورات المجتمع. لا يمكن التراجع عن هذا الإجراء.'
-              : 'Your account and all of your data will be permanently deleted, including your profile, peak flow readings, symptoms, triggers, medications, reminders, emergency contact and community posts. This cannot be undone.',
+              ? 'سيتم حذف حسابك وجميع بياناتك نهائياً، وتشمل الملف الشخصي وقراءات ذروة التدفق والأعراض والمحفزات والأدوية والتذكيرات وجهة اتصال الطوارئ. لا يمكن التراجع عن هذا الإجراء.'
+              : 'Your account and all of your data will be permanently deleted, including your profile, peak flow readings, symptoms, triggers, medications, reminders and emergency contact. This cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -326,7 +325,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !context.mounted) return;
     final router = GoRouter.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => deleting = true);
@@ -390,241 +389,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (confirmed != true) return;
     await AppState.instance.signOut();
     if (context.mounted) context.go('/auth');
-  }
-}
-
-class CommunityScreen extends StatefulWidget {
-  const CommunityScreen({super.key});
-
-  @override
-  State<CommunityScreen> createState() => _CommunityScreenState();
-}
-
-class _CommunityScreenState extends State<CommunityScreen> {
-  final repository = CommunityRepository();
-  final body = TextEditingController();
-  List<Map<String, dynamic>> posts = const [];
-  bool loading = true;
-  bool saving = false;
-  String? error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    body.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    if (mounted) {
-      setState(() {
-        loading = true;
-        error = null;
-      });
-    }
-    try {
-      final values = await repository.loadPosts();
-      if (mounted) setState(() => posts = values);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () =>
-              error = appText('Could not load posts.', 'تعذر تحميل المنشورات.'),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
-  Future<void> _submit() async {
-    if (saving || body.text.trim().isEmpty) return;
-    setState(() => saving = true);
-    try {
-      await repository.addPost(body.text);
-      body.clear();
-      await _load();
-    } catch (_) {
-      _message(appText('Could not publish the post.', 'تعذر نشر المنشور.'));
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  Future<void> _edit(Map<String, dynamic> row) async {
-    final controller = TextEditingController(
-      text: row['body']?.toString() ?? '',
-    );
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(appText('Edit post', 'تعديل المنشور')),
-        content: TextField(
-          controller: controller,
-          maxLength: 2000,
-          maxLines: 5,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(appText('Cancel', 'إلغاء')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(appText('Save', 'حفظ')),
-          ),
-        ],
-      ),
-    );
-    if (accepted == true && controller.text.trim().isNotEmpty) {
-      try {
-        await repository.updatePost(row['id'].toString(), controller.text);
-        await _load();
-      } catch (_) {
-        _message(appText('Could not update the post.', 'تعذر تعديل المنشور.'));
-      }
-    }
-    controller.dispose();
-  }
-
-  Future<void> _delete(Map<String, dynamic> row) async {
-    try {
-      await repository.deletePost(row['id'].toString());
-      await _load();
-    } catch (_) {
-      _message(appText('Could not delete the post.', 'تعذر حذف المنشور.'));
-    }
-  }
-
-  void _message(String value) {
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(value)));
-    }
-  }
-
-  String _date(dynamic value) {
-    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
-    if (date == null) return '';
-    return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final userId = SupabaseService.client?.auth.currentUser?.id;
-    return PageFrame(
-      title: appText('Asthma Community', 'مجتمع الربو'),
-      subtitle: appText('Share experiences safely', 'شارك التجارب بأمان'),
-      showNav: false,
-      child: Column(
-        children: [
-          AppCard(
-            child: Column(
-              children: [
-                TextField(
-                  key: const ValueKey('community_post_field'),
-                  controller: body,
-                  maxLength: 2000,
-                  maxLines: 4,
-                  decoration: InputDecoration(
-                    hintText: appText('Write a post…', 'اكتب منشوراً…'),
-                  ),
-                ),
-                PrimaryButton(
-                  text: saving
-                      ? appText('Publishing…', 'جارٍ النشر…')
-                      : appText('Publish', 'نشر'),
-                  icon: Icons.send,
-                  onPressed: saving ? null : _submit,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (loading)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: CircularProgressIndicator(),
-            )
-          else if (error != null)
-            AppCard(
-              child: Column(
-                children: [
-                  Text(error!),
-                  TextButton(
-                    onPressed: _load,
-                    child: Text(appText('Retry', 'إعادة المحاولة')),
-                  ),
-                ],
-              ),
-            )
-          else if (posts.isEmpty)
-            AppCard(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(appText('No posts yet', 'لا توجد منشورات بعد')),
-              ),
-            )
-          else
-            ...posts.map((row) {
-              final mine = row['user_id']?.toString() == userId;
-              return AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const CircleAvatar(child: Icon(Icons.person_outline)),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            mine
-                                ? appText('You', 'أنت')
-                                : appText('Community member', 'عضو في المجتمع'),
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                        Text(
-                          _date(row['created_at']),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(row['body']?.toString() ?? ''),
-                    if (mine)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          IconButton(
-                            onPressed: () => _edit(row),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                          IconButton(
-                            onPressed: () => _delete(row),
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              color: Colors.red,
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
-    );
   }
 }
 

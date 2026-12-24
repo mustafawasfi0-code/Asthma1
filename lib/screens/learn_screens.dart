@@ -106,21 +106,6 @@ class LearnScreen extends StatelessWidget {
             trailing: Icon(Icons.arrow_forward),
           ),
         ),
-        AppCard(
-          onTap: () => c.push('/community'),
-          color: AppColors.softOcean,
-          child: ListTile(
-            leading: Icon(Icons.groups, color: AppColors.pink),
-            title: Text(appText('Asthma Community', 'مجتمع الربو')),
-            subtitle: Text(
-              appText(
-                'Connect, share your story, and get support',
-                'تواصل وشارك قصتك واحصل على الدعم',
-              ),
-            ),
-            trailing: Icon(Icons.arrow_forward),
-          ),
-        ),
       ],
     ),
   );
